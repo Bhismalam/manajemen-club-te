@@ -174,6 +174,7 @@ Implementasi:
 
 - **Endpoint Better Auth** (per IP, storage database): sign-in 5/menit, request-password-reset 3/5 menit, reset-password 5/5 menit, two-factor 10/5 menit.
 - **IP klien**: `advanced.ipAddress.ipAddressHeaders = ["x-vercel-forwarded-for", "x-forwarded-for"]`. Di Vercel kedua header ditimpa platform dengan satu IP klien (tidak bisa dipalsukan). Better Auth menolak header berisi lebih dari satu IP; tanpa IP valid semua request berbagi satu ember (Better Auth mencatat peringatan). Jika deploy di luar Vercel, proxy di depan aplikasi wajib menimpa header ini.
+- **Login gagal per akun**: 10 kegagalan kredensial per jam per email (kunci = SHA-256 email, tanpa email mentah) → `/sign-in/email` membalas 429 `ACCOUNT_TEMPORARILY_LOCKED` sampai jendela habis. Hanya kegagalan yang dihitung (login sukses mereset), dan melengkapi batas 5/menit per IP. Menahan brute force terdistribusi pada akun tanpa MFA (coach/atlet). Hook di `src/lib/auth/auth.ts`, hitungan di `rate-limit-service.ts`.
 - **Aksi aplikasi** (per user, `enforceRateLimit` di `src/services/rate-limit-service.ts`, tabel `rate_limit` dengan prefix `app:`): pendaftaran event 20/menit, export rekap 10/menit, unduh PDF event 30/menit, minta upload PDF 10/menit, simpan hasil lomba 60/menit, evaluasi 20/menit, password sementara 10/menit. Melebihi batas → `RATE_LIMITED` (HTTP 429 di route handler).
 
 Daftar awal:

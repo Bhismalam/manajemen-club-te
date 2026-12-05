@@ -12,6 +12,11 @@ import { adminAc, userAc } from "better-auth/plugins/admin/access";
 import { prisma } from "@/lib/db/prisma";
 import { writeAuditLog } from "@/services/audit-log-service";
 import { isEmailEnabled, sendEmail } from "@/services/email-service";
+import {
+  assertNotRateLimited,
+  recordRateLimitHit,
+  resetRateLimit,
+} from "@/services/rate-limit-service";
 
 export const ACCOUNT_DISABLED_CODE = "ACCOUNT_DISABLED";
 export const ADMIN_MFA_REQUIRED_CODE = "ADMIN_MFA_REQUIRED";
@@ -20,6 +25,11 @@ export const TOTP_CODE_REUSED_CODE = "TOTP_CODE_REUSED";
 // Kode TOTP berlaku ±1 periode (30 detik) di sekitar waktu sekarang; kode yang sudah dipakai
 // ditolak selama rentang itu agar tidak bisa diputar ulang (mis. kode yang terlihat orang lain).
 const TOTP_REPLAY_WINDOW_MS = 90_000;
+
+// Kunci rate limit login per akun: hash email (tanpa menyimpan email mentah di tabel rate_limit).
+function loginAttemptSubject(email: string) {
+  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
 
 function totpReplayKey(userId: string, code: string) {
   return `totp-used:${createHash("sha256").update(`${userId}:${code}`).digest("hex")}`;
@@ -149,6 +159,18 @@ export const auth = betterAuth({
         return pending?.value ?? null;
       };
 
+      // Batas login gagal per akun (melengkapi batas per IP): menahan brute force terdistribusi.
+      if (ctx.path === "/sign-in/email" && typeof ctx.body?.email === "string") {
+        try {
+          await assertNotRateLimited("loginFailure", loginAttemptSubject(ctx.body.email));
+        } catch {
+          throw new APIError("TOO_MANY_REQUESTS", {
+            code: "ACCOUNT_TEMPORARILY_LOCKED",
+            message: "Too many failed attempts",
+          });
+        }
+      }
+
       // Tolak kode TOTP yang sudah pernah dipakai dalam rentang validitasnya (replay).
       if (ctx.path === "/two-factor/verify-totp" && typeof ctx.body?.code === "string") {
         const userId = (await getSessionFromCtx(ctx))?.user.id ?? (await pendingTwoFactorUserId());
@@ -188,6 +210,18 @@ export const auth = betterAuth({
       }
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email" && typeof ctx.body?.email === "string") {
+        const subject = loginAttemptSubject(ctx.body.email);
+        if (ctx.context.returned instanceof APIError) {
+          // Hanya kegagalan kredensial yang dihitung (bukan 429 / 5xx), agar tidak memperpanjang kunci.
+          if (ctx.context.returned.statusCode === 401) {
+            await recordRateLimitHit("loginFailure", subject);
+          }
+        } else {
+          await resetRateLimit("loginFailure", subject);
+        }
+      }
+
       if (ctx.context.returned instanceof APIError) return;
 
       // Catat kode TOTP yang berhasil dipakai (login maupun aktivasi MFA).
