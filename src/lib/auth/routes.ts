@@ -22,5 +22,7 @@ export function safeCallbackUrl(value: string | null | undefined): string | null
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
     return null;
   }
+  // Browser membuang tab/newline di URL: "/\t/evil.com" menjadi "//evil.com".
+  if (/[\u0000-\u001f\u007f\\]/.test(value)) return null;
   return value;
 }

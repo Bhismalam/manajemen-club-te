@@ -408,3 +408,10 @@ Jika terjadi incident:
 4. Patch vulnerability.
 5. Restore if needed.
 6. Document root cause.
+
+## Row Level Security (Supabase)
+
+Supabase membuka schema `public` lewat Data API (PostgREST) untuk role `anon` / `authenticated`. Aplikasi tidak memakai API itu: semua akses database lewat Prisma dengan role `postgres` (memiliki `BYPASSRLS`). Migration `enable_rls` mengaktifkan RLS (tanpa policy) di semua tabel dan mencabut hak `anon` / `authenticated`, sehingga data tidak bisa dibaca lewat REST walau anon key bocor.
+
+- Tabel baru dari migration berikutnya **harus** diberi `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` di migration yang sama (hak default sudah dicabut).
+- Jangan menambah policy untuk `anon` / `authenticated` tanpa review keamanan.

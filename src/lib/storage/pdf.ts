@@ -3,7 +3,6 @@
 export const PDF_MAX_BYTES = 10 * 1024 * 1024;
 export const PDF_MIME_TYPE = "application/pdf";
 export const PRIVATE_BUCKET = "private-docs";
-export const PUBLIC_BUCKET = "public-media";
 
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
 

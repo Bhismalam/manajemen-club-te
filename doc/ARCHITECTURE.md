@@ -347,10 +347,9 @@ File binary jangan disimpan dalam PostgreSQL.
 
 Bucket:
 
-- `public-media`: foto publik (gallery, coach) yang memang boleh dilihat tanpa login.
 - `private-docs`: PDF event dan avatar atlet. Diakses lewat signed URL berumur pendek (mis. 5 menit) yang dibuat server setelah cek permission.
 
-Implementasi: **Supabase Storage**, diakses hanya dari server dengan `SUPABASE_SERVICE_ROLE_KEY` (tanpa prefix `NEXT_PUBLIC_`). Bucket dibuat/diselaraskan dengan `pnpm storage:setup` (`private-docs`: privat, 10 MB, `application/pdf`; `public-media`: publik, 2 MB, jpeg/png/webp). Database development tetap PostgreSQL lokal.
+Implementasi: **Supabase Storage**, diakses hanya dari server dengan `SUPABASE_SERVICE_ROLE_KEY` (tanpa prefix `NEXT_PUBLIC_`). Bucket dibuat/diselaraskan dengan `pnpm storage:setup` (`private-docs`: privat, 10 MB, `application/pdf`). Database development tetap PostgreSQL lokal.
 
 Alur upload PDF event (file tidak melewati server aplikasi, karena body request di Vercel dibatasi ±4.5 MB):
 

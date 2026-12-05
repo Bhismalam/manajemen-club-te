@@ -7,12 +7,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { config } from "dotenv";
 
-import {
-  PDF_MAX_BYTES,
-  PDF_MIME_TYPE,
-  PRIVATE_BUCKET,
-  PUBLIC_BUCKET,
-} from "../src/lib/storage/pdf";
+import { PDF_MAX_BYTES, PDF_MIME_TYPE, PRIVATE_BUCKET } from "../src/lib/storage/pdf";
 import { PROOF_BUCKET, PROOF_MAX_BYTES, PROOF_MIME_TYPES } from "../src/lib/storage/payment-proof";
 
 config({ path: [".env.local", ".env"], quiet: true });
@@ -38,13 +33,6 @@ const BUCKETS: BucketSpec[] = [
     public: false,
     fileSizeLimit: PROOF_MAX_BYTES,
     allowedMimeTypes: PROOF_MIME_TYPES,
-  },
-  // Foto publik (website, galeri) untuk fase berikutnya.
-  {
-    id: PUBLIC_BUCKET,
-    public: true,
-    fileSizeLimit: 2 * 1024 * 1024,
-    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
   },
 ];
 
