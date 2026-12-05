@@ -6,6 +6,10 @@ import { execSync } from "node:child_process";
 
 const run = (command) => execSync(command, { stdio: "inherit" });
 
+// Cache instalasi Vercel dapat dipulihkan tanpa menjalankan postinstall lagi.
+// Client hasil generate tidak disimpan di git, jadi pastikan tersedia sebelum seed/build.
+run("pnpm exec prisma generate");
+
 if (process.env.VERCEL_ENV === "production") {
   console.log("▶ Production: prisma migrate deploy");
   run("pnpm exec prisma migrate deploy");
