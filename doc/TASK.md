@@ -169,7 +169,7 @@ Gunakan:
 - [x] Create competition (deskripsi, periode pendaftaran jam WITA, maxEntriesPerAthlete). Event baru selalu DRAFT.
 - [x] Edit competition (admin, atau pelatih pembuat event; event selesai/batal tidak bisa diubah).
 - [x] Pilih nomor lomba yang dibuka (CompetitionDiscipline); nomor yang sudah punya pendaftar terkunci.
-- [x] Supabase Storage: `src/lib/storage/supabase.ts` (server-only, service role), `pnpm storage:setup` (bucket `private-docs` & `public-media`).
+- [x] Supabase Storage: `src/lib/storage/supabase.ts` (server-only, service role), `pnpm storage:setup` (bucket `private-docs` & `payment-proofs`; tidak ada bucket publik).
 - [x] Upload PDF event ke bucket privat lewat signed upload URL (validasi nama/MIME/ukuran, lalu magic bytes `%PDF-` di server; file tidak valid dihapus). Maks 10 MB.
 - [x] Download PDF via signed URL 5 menit setelah cek permission (`/api/competitions/[id]/attachment`).
 - [x] Publish event (DRAFT → UPCOMING) dengan daftar syarat; UPCOMING → ONGOING → COMPLETED; batal; kembali ke draft hanya jika belum ada pendaftar.
