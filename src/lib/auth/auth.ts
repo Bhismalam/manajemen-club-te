@@ -11,7 +11,7 @@ import { adminAc, userAc } from "better-auth/plugins/admin/access";
 
 import { prisma } from "@/lib/db/prisma";
 import { writeAuditLog } from "@/services/audit-log-service";
-import { sendEmail } from "@/services/email-service";
+import { isEmailEnabled, sendEmail } from "@/services/email-service";
 
 export const ACCOUNT_DISABLED_CODE = "ACCOUNT_DISABLED";
 export const ADMIN_MFA_REQUIRED_CODE = "ADMIN_MFA_REQUIRED";
@@ -54,6 +54,8 @@ export const auth = betterAuth({
     resetPasswordTokenExpiresIn: 60 * 30,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
+      // Tanpa provider email (production saat ini) reset ditangani admin; jangan melempar 500.
+      if (!isEmailEnabled()) return;
       await sendEmail({
         to: user.email,
         subject: "Reset password akun klub",
