@@ -174,6 +174,7 @@ Implementasi:
 
 - **Endpoint Better Auth** (per IP, storage database): sign-in 5/menit, request-password-reset 3/5 menit, reset-password 5/5 menit, two-factor 10/5 menit.
 - **IP klien**: `advanced.ipAddress.ipAddressHeaders = ["x-vercel-forwarded-for", "x-forwarded-for"]`. Di Vercel kedua header ditimpa platform dengan satu IP klien (tidak bisa dipalsukan). Better Auth menolak header berisi lebih dari satu IP; tanpa IP valid semua request berbagi satu ember (Better Auth mencatat peringatan). Jika deploy di luar Vercel, proxy di depan aplikasi wajib menimpa header ini.
+- **Login gagal per akun**: 10 kegagalan kredensial per jam per email (kunci = SHA-256 email, tanpa email mentah) → `/sign-in/email` membalas 429 `ACCOUNT_TEMPORARILY_LOCKED` sampai jendela habis. Hanya kegagalan yang dihitung (login sukses mereset), dan melengkapi batas 5/menit per IP. Menahan brute force terdistribusi pada akun tanpa MFA (coach/atlet). Hook di `src/lib/auth/auth.ts`, hitungan di `rate-limit-service.ts`.
 - **Aksi aplikasi** (per user, `enforceRateLimit` di `src/services/rate-limit-service.ts`, tabel `rate_limit` dengan prefix `app:`): pendaftaran event 20/menit, export rekap 10/menit, unduh PDF event 30/menit, minta upload PDF 10/menit, simpan hasil lomba 60/menit, evaluasi 20/menit, password sementara 10/menit. Melebihi batas → `RATE_LIMITED` (HTTP 429 di route handler).
 
 Daftar awal:
@@ -238,6 +239,14 @@ Allowed (dokumen event):
 - Signed URL memakai opsi `download` sehingga Storage mengirim `Content-Disposition: attachment`; PDF tidak pernah disajikan dari domain aplikasi.
 - `SUPABASE_SERVICE_ROLE_KEY` hanya di server (`import "server-only"`), tidak pernah memakai prefix `NEXT_PUBLIC_`.
 
+Allowed (bukti pembayaran SPP):
+
+- Foto (JPG, PNG, WebP) atau PDF, maksimal 10 MB. SVG tidak diterima.
+- Bucket privat terpisah `payment-proofs`, karena berisi data keuangan.
+- Key dibuat server dan terikat pada atlet + bulan (`spp/{athleteId}/{YYYY-MM}/{uuid}.{ext}`). Untuk atlet, `athleteId` selalu dari session, sehingga key milik atlet lain ditolak.
+- Saat pembayaran disimpan, server memeriksa key, ukuran, dan magic bytes; objek yang tidak valid langsung dihapus.
+- Dilihat lewat `/api/spp/payments/[id]/proof` (`athleteScope`: admin semua, pelatih binaan, atlet miliknya) lalu redirect ke signed URL 5 menit, tanpa cache. File dibuka dari domain Supabase, bukan domain aplikasi. Object key tidak pernah dikirim ke browser.
+
 ## 12.1 Export Security (Excel/PDF)
 
 - Endpoint export hanya untuk ADMIN dengan MFA terverifikasi (`requireAdmin()`).
@@ -247,11 +256,10 @@ Allowed (dokumen event):
 - `Cache-Control: no-store` pada response.
 - Setiap export dicatat di audit log (siapa, event apa, format, waktu).
 
-## 12.2 Website Publik
+## 12.2 Aplikasi Privat
 
-- Hanya data publik/agregat: jumlah atlet/pelatih/kelompok, nama & spesialisasi pelatih, kelompok latihan, event terbit (bukan DRAFT/CANCELLED), dan rekap medali per event.
-- **Tidak** menampilkan nama atlet, nomor atlet, tanggal lahir, kontak pribadi, atau PDF event (PDF hanya untuk anggota yang login). Menampilkan nama atlet di halaman publik memerlukan persetujuan atlet/orang tua dan flag khusus (belum ada).
-- Pendaftaran event tetap lewat akun anggota (`/login`).
+- Tidak ada website publik: semua data hanya untuk anggota yang login. `/` → `/dashboard` → login.
+- `robots.txt` (`Disallow: /`) dan meta `robots: noindex, nofollow` agar aplikasi tidak muncul di mesin pencari.
 
 ## 13. Sensitive Data
 
@@ -312,7 +320,7 @@ Detail teknis masuk logs.
 Diset untuk semua route di `next.config.ts` (`headers()`):
 
 - `Content-Security-Policy`: `default-src 'self'`, `script-src 'self' 'unsafe-inline'` (+`'unsafe-eval'` hanya dev), `connect-src 'self'` + origin Supabase (upload PDF langsung dari browser), `img-src 'self' data: blob:` + Supabase, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests` (HTTPS saja).
-  - Tanpa nonce: nonce memaksa semua halaman dinamis dan mematikan halaman statis/PPR (website publik, shell dashboard). Konsekuensinya skrip inline tetap diizinkan; CSP tetap memblokir skrip/koneksi ke domain lain, framing, plugin, dan perubahan `<base>`/`form action`.
+  - Tanpa nonce: nonce memaksa semua halaman dinamis dan mematikan halaman statis/PPR (shell dashboard, halaman login). Konsekuensinya skrip inline tetap diizinkan; CSP tetap memblokir skrip/koneksi ke domain lain, framing, plugin, dan perubahan `<base>`/`form action`.
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (kamera, mikrofon, lokasi, dll. dimatikan), `Cross-Origin-Opener-Policy: same-origin`.
 - `Strict-Transport-Security` (2 tahun, includeSubDomains) saat `BETTER_AUTH_URL` HTTPS.
 - Header `X-Powered-By` dimatikan.
@@ -401,3 +409,10 @@ Jika terjadi incident:
 4. Patch vulnerability.
 5. Restore if needed.
 6. Document root cause.
+
+## Row Level Security (Supabase)
+
+Supabase membuka schema `public` lewat Data API (PostgREST) untuk role `anon` / `authenticated`. Aplikasi tidak memakai API itu: semua akses database lewat Prisma dengan role `postgres` (memiliki `BYPASSRLS`). Migration `enable_rls` mengaktifkan RLS (tanpa policy) di semua tabel dan mencabut hak `anon` / `authenticated`, sehingga data tidak bisa dibaca lewat REST walau anon key bocor.
+
+- Tabel baru dari migration berikutnya **harus** diberi `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` di migration yang sama (hak default sudah dicabut).
+- Jangan menambah policy untuk `anon` / `authenticated` tanpa review keamanan.

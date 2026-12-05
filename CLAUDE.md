@@ -46,10 +46,14 @@ Deployment:
 
 - `pnpm dev`: development server.
 - `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, atau sekaligus `pnpm check`.
+- `pnpm test:integration` (service ke database `*_test`), `pnpm test:e2e` (Playwright), `pnpm test:all`. Lihat `doc/TESTING.md`; test tidak pernah memakai database development.
 - `pnpm build`: production build.
 - `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:reset`, `pnpm db:studio`.
 - `pnpm mfa:reset --email <email> --reason "..." --yes`: reset MFA darurat dari server.
 - `pnpm storage:setup`: buat/selaraskan bucket Supabase Storage (idempoten).
+- `pnpm db:seed:master`: data master (nomor lomba) tanpa data demo, aman untuk produksi.
+- `pnpm admin:create --email … --name "…" [--env .env.production.local]`: buat admin pertama.
+- Deploy: lihat `doc/DEPLOYMENT.md` (Vercel menjalankan `vercel-build`: migrasi + data master hanya di production).
 
 ## 2. Coding Principles
 
@@ -85,7 +89,6 @@ Contoh:
 ```text
 src/
 ├── app/
-│   ├── (public)/
 │   ├── (auth)/
 │   ├── admin/
 │   ├── coach/
@@ -110,6 +113,7 @@ src/
 │   ├── competition-registrations/
 │   ├── exports/
 │   ├── notifications/
+│   ├── spp/
 │   └── evaluations/
 │
 ├── lib/
@@ -139,6 +143,7 @@ Boleh:
 - Manage competition.
 - Melihat semua pendaftar event dan export Excel/PDF.
 - Mengubah/membatalkan pendaftaran kapan saja.
+- Mengatur tarif SPP, mencatat dan mengonfirmasi SPP semua atlet.
 - View system-wide data.
 
 Wajib:
@@ -156,6 +161,7 @@ Boleh:
 - Manage race result.
 - Create evaluation.
 - Mendaftarkan atlet binaan ke event (sebelum deadline).
+- Mencatat dan mengonfirmasi SPP atlet binaan.
 - Membuat event dan mengelola event buatannya sendiri (PRD §4.9.1).
 
 Tidak boleh:
@@ -178,10 +184,12 @@ Boleh:
 - Melihat evaluasi sendiri.
 - Melihat event dan mengunduh PDF event.
 - Mendaftarkan diri sendiri ke event, mengubah, atau membatalkannya sebelum deadline.
+- Melihat SPP sendiri dan mengunggah bukti pembayaran.
 
 Tidak boleh:
 
 - Mengubah hasil performa.
+- Menandai SPP sendiri sebagai lunas.
 - Melihat data privat atlet lain.
 - Mendaftarkan atlet lain.
 

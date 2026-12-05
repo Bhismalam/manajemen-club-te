@@ -110,18 +110,9 @@ Admin klik "Download Excel/PDF"
 
 ## 5. Frontend Architecture
 
-### Public
+### Tanpa website publik
 
-Grup route `src/app/(public)` dengan navbar + footer sendiri. Konten statis klub di `src/constants/site.ts`; data dinamis lewat `src/services/public-service.ts`.
-
-- `/`
-- `/about`
-- `/programs`
-- `/coaches`
-- `/achievements`
-- `/events`
-- `/gallery`
-- `/contact`
+Aplikasi khusus anggota klub. `/` dialihkan ke `/dashboard` (`redirects()` di `next.config.ts`), yang mengarahkan ke login atau dashboard sesuai role. `robots.txt` menolak semua crawler dan metadata root berisi `noindex`.
 
 ### Admin
 
@@ -356,10 +347,9 @@ File binary jangan disimpan dalam PostgreSQL.
 
 Bucket:
 
-- `public-media`: foto publik (gallery, coach) yang memang boleh dilihat tanpa login.
 - `private-docs`: PDF event dan avatar atlet. Diakses lewat signed URL berumur pendek (mis. 5 menit) yang dibuat server setelah cek permission.
 
-Implementasi: **Supabase Storage**, diakses hanya dari server dengan `SUPABASE_SERVICE_ROLE_KEY` (tanpa prefix `NEXT_PUBLIC_`). Bucket dibuat/diselaraskan dengan `pnpm storage:setup` (`private-docs`: privat, 10 MB, `application/pdf`; `public-media`: publik, 2 MB, jpeg/png/webp). Database development tetap PostgreSQL lokal.
+Implementasi: **Supabase Storage**, diakses hanya dari server dengan `SUPABASE_SERVICE_ROLE_KEY` (tanpa prefix `NEXT_PUBLIC_`). Bucket dibuat/diselaraskan dengan `pnpm storage:setup` (`private-docs`: privat, 10 MB, `application/pdf`). Database development tetap PostgreSQL lokal.
 
 Alur upload PDF event (file tidak melewati server aplikasi, karena body request di Vercel dibatasi ±4.5 MB):
 
@@ -382,7 +372,7 @@ File export Excel/PDF dibuat on-the-fly saat diminta dan di-stream ke browser, *
 
 MVP:
 
-- Gunakan Next.js caching hanya untuk data publik yang aman. Website publik memakai `"use cache"` + `cacheLife("minutes")` + `cacheTag("public-site")` di `public-service.ts`: halaman dirender statis saat build (butuh `DATABASE_URL` saat build) dan diperbarui di background ±1 menit.
+- Gunakan Next.js caching hanya untuk data publik yang aman (saat ini tidak ada; semua data milik anggota yang login).
 - Dashboard sensitif harus selalu mematuhi session.
 - Hindari cache lintas-user.
 - Response export dan signed URL wajib `Cache-Control: no-store`.
@@ -441,17 +431,18 @@ Microservices hanya dipertimbangkan jika ada kebutuhan nyata.
 
 ## 17. Deployment
 
-Production:
+Production (langkah lengkap: `doc/DEPLOYMENT.md`):
 
-- Frontend/backend: Vercel.
-- Database: Supabase PostgreSQL / Neon / managed PostgreSQL.
-- Storage: Supabase Storage / Cloudinary.
+- Frontend/backend: Vercel, region `sin1`, production branch `main`.
+- Database: Supabase PostgreSQL. Aplikasi lewat transaction pooler (`DATABASE_URL`), migrasi lewat session pooler (`DIRECT_URL`), TLS diverifikasi dengan `DATABASE_CA_CERT` (`src/lib/db/pg-config.ts`).
+- Storage: Supabase Storage (project yang sama).
+- Build: script `vercel-build` menjalankan `prisma migrate deploy` + data master hanya bila `VERCEL_ENV=production`, lalu `next build`.
 
 Environment:
 
-- development.
-- staging.
-- production.
+- development: PostgreSQL lokal, `.env.local`.
+- test: database `*_test` terpisah (`doc/TESTING.md`).
+- production: env di Vercel; admin pertama dibuat dengan `pnpm admin:create`.
 
 ## 18. Backup
 

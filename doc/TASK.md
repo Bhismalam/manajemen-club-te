@@ -169,7 +169,7 @@ Gunakan:
 - [x] Create competition (deskripsi, periode pendaftaran jam WITA, maxEntriesPerAthlete). Event baru selalu DRAFT.
 - [x] Edit competition (admin, atau pelatih pembuat event; event selesai/batal tidak bisa diubah).
 - [x] Pilih nomor lomba yang dibuka (CompetitionDiscipline); nomor yang sudah punya pendaftar terkunci.
-- [x] Supabase Storage: `src/lib/storage/supabase.ts` (server-only, service role), `pnpm storage:setup` (bucket `private-docs` & `public-media`).
+- [x] Supabase Storage: `src/lib/storage/supabase.ts` (server-only, service role), `pnpm storage:setup` (bucket `private-docs` & `payment-proofs`; tidak ada bucket publik).
 - [x] Upload PDF event ke bucket privat lewat signed upload URL (validasi nama/MIME/ukuran, lalu magic bytes `%PDF-` di server; file tidak valid dihapus). Maks 10 MB.
 - [x] Download PDF via signed URL 5 menit setelah cek permission (`/api/competitions/[id]/attachment`).
 - [x] Publish event (DRAFT → UPCOMING) dengan daftar syarat; UPCOMING → ONGOING → COMPLETED; batal; kembali ke draft hanya jika belum ada pendaftar.
@@ -248,20 +248,10 @@ Gunakan:
 - [x] Wajib ganti password saat login pertama / setelah password sementara (`User.mustChangePassword`, halaman `/settings/change-password`).
 - [x] Admin membuat password sementara untuk pengguna yang lupa password (sesi dicabut, audit `user.password_reset`).
 
-## PHASE 14 — Public Website
+## PHASE 14 — Public Website (dihapus dari scope)
 
-- [x] Home (hero + statistik klub, tentang, program, alasan bergabung, pelatih, prestasi, event mendatang, galeri, CTA WhatsApp).
-- [x] About (cerita, statistik, visi & misi, tempat latihan).
-- [x] Programs (program dari `src/constants/site.ts` + kelompok latihan aktif dari database).
-- [x] Coaches (nama, spesialisasi, kelompok; tanpa kontak pribadi).
-- [x] Achievements (rekap medali per kejuaraan, agregat tanpa nama atlet).
-- [x] Events (akan datang / sudah berlangsung, status pendaftaran, "Masuk untuk mendaftar").
-- [x] Gallery (dari `SITE.gallery`; menu disembunyikan selama belum ada foto).
-- [x] Contact (alamat + maps, WhatsApp, email, Instagram, jam layanan).
-- [x] Responsive navbar (menu samping di mobile, penanda halaman aktif).
-- [x] Footer.
-- [x] Data publik di-cache (`use cache` + `cacheLife("minutes")`): halaman dirender statis dan diperbarui ±1 menit.
-- [ ] Isi konten klub yang sebenarnya di `src/constants/site.ts` (nama, alamat, kontak, program, foto galeri). Saat ini masih contoh.
+- [x] Sempat dibuat (commit `fa7c380`), lalu dihapus karena aplikasi khusus anggota satu klub.
+- [x] `/` diarahkan ke `/dashboard` (login bila belum masuk), `robots.txt` menolak semua crawler, meta `noindex`.
 
 ## PHASE 15 — Security
 
@@ -281,29 +271,62 @@ Gunakan:
 
 ## PHASE 16 — Testing
 
-- [ ] Unit test critical services.
-- [ ] Permission test.
-- [ ] PB update test.
-- [ ] Auth test.
-- [ ] MFA test.
-- [ ] Registration service test.
-- [ ] Export test (isi Excel/PDF sesuai data).
-- [ ] Form validation test.
-- [ ] Mobile responsive test.
-- [ ] Browser test.
+Lihat `doc/TESTING.md`. Total: 149 unit, 33 integration, 34 E2E (setelah website publik dihapus).
+
+- [x] Infrastruktur: database test terpisah (`*_test`, dibuat & dimigrasi otomatis), factory, `pnpm test:integration`, `pnpm test:e2e` (Playwright, production build port 3100), `pnpm test:all`.
+- [x] Unit test critical services (integration: pendaftaran, PB, hasil lomba, evaluasi, event, absensi, rate limit).
+- [x] Permission test (unit `policies`/`scopes` + integration RBAC/IDOR + E2E matriks akses).
+- [x] PB update test (time trial & hasil lomba, koreksi/hapus, DNS).
+- [x] Auth test (login, logout, wajib ganti password awal, token tidak di body).
+- [x] MFA test (admin wajib MFA, TOTP replay ditolak, recovery code sekali pakai).
+- [x] Registration service test.
+- [x] Export test (isi Excel/PDF sesuai data, formula injection).
+- [x] Form validation test (unit schema Zod: event, evaluasi, latihan, hasil lomba; E2E pesan login salah).
+- [x] Mobile responsive test (viewport HP, login + 3 role, tanpa scroll horizontal).
+- [x] Browser test (alur pendaftaran → rekap → unduh Excel).
 
 ## PHASE 17 — Deployment
 
-- [ ] Setup production DB.
-- [ ] Setup Vercel.
-- [ ] Environment variables (`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, email provider).
-- [ ] Migration production.
-- [ ] Seed admin (wajib setup MFA saat login pertama).
-- [ ] Setup bucket storage privat untuk PDF event.
-- [ ] Setup domain.
+Panduan langkah demi langkah: `doc/DEPLOYMENT.md`.
+
+- [x] Persiapan kode: `vercel-build` (migrasi + data master hanya di production), `DIRECT_URL` untuk migrasi, TLS Supabase via `DATABASE_CA_CERT`, region `sin1`, `pnpm admin:create`, `pnpm db:seed:master`, halaman lupa password tanpa email.
+- [ ] Setup production DB (Supabase Postgres: connection string pooler + sertifikat CA).
+- [ ] Setup Vercel (import repo, production branch `main`).
+- [ ] Environment variables (`DATABASE_URL`, `DIRECT_URL`, `DATABASE_CA_CERT`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`).
+- [ ] Migration production (otomatis saat build production; cek log).
+- [ ] Seed admin (`pnpm admin:create --env .env.production.local …`; wajib ganti password & setup MFA saat login pertama).
+- [x] Setup bucket storage privat untuk PDF event (`private-docs`, Phase 10).
+- [ ] Setup domain (opsional; awalnya `*.vercel.app`).
 - [ ] HTTPS verification.
-- [ ] Error monitoring.
-- [ ] Backup verification.
+- [ ] Error monitoring (Vercel Logs; Sentry opsional nanti).
+- [ ] Backup verification (Supabase Free tanpa backup otomatis: ekspor berkala / paket Pro).
+- [ ] Layanan email untuk lupa password (post-MVP; sementara password sementara dari admin).
+
+## PHASE 17b — SPP Atlet
+
+- [x] Tabel `spp_rate` & `spp_payment` (migration + CHECK).
+- [x] Tarif klub (admin), papan bulanan admin & pelatih, halaman atlet, riwayat di detail atlet, ringkasan dashboard.
+- [x] Catat lunas, ajukan bukti, setujui, tolak, batalkan (izin + audit + rate limit).
+- [x] Bukti di bucket privat `payment-proofs`: signed upload, cek isi file di server, lihat lewat signed URL.
+- [x] Unit, integration, dan E2E test.
+- [x] Verifikasi Storage Supabase asli (5 Nov 2026): bucket privat `payment-proofs` tersedia; upload PNG/PDF lewat signed URL tanpa API key, preflight CORS, baca server/signed URL, penolakan akses publik/overwrite/SVG, serta pembersihan objek uji. Dapat diulang dengan `pnpm storage:verify`.
+- [ ] Uji alur unggah bukti → persetujuan lewat browser dengan Supabase asli. Verifikasi Storage langsung sudah lolos; integration/E2E belum dijalankan ulang pada 5 Nov 2026 karena izin akses PostgreSQL di luar sandbox ditolak.
+
+## PHASE 17c — PWA TE (online)
+
+- [x] Manifest Next.js: nama TE, scope `/`, start URL `/dashboard`, mode standalone.
+- [x] Ikon monogram TE 192/512px, maskable, Apple touch icon, favicon; identitas login/sidebar dan metadata TE.
+- [x] Menu akun **Pasang TE** untuk semua role, petunjuk iPhone/browser lain, event pemasangan, serta penyembunyian dalam mode standalone.
+- [x] Viewport tanpa pembatasan zoom dan safe area pada header, konten, drawer, navigasi bawah, serta dialog.
+- [x] Pemberitahuan koneksi terputus pada dashboard, autentikasi, dan pengaturan; tanpa pengiriman ulang otomatis.
+- [x] Absensi/time trial: kegagalan respons melepas loading, mempertahankan isian, dan meminta pemeriksaan hasil sebelum mencoba ulang.
+- [x] Tambahkan unit test aset dan regresi Playwright PWA; dokumentasikan batas offline serta verifikasi HTTPS/perangkat.
+- [x] Perbaiki encoding favicon ICO menjadi RGBA tanpa mengubah warna piksel, tambahkan tes regresi; `pnpm check` (188 unit test) dan build langsung berhasil pada 21 November 2026.
+- [x] Perbarui `next` dan `eslint-config-next` ke 16.4.6 beserta lockfile; pemeriksaan advisori npm bawaan Next.js melaporkan `affected: false` pada 21 November 2026.
+- [x] Regresi E2E PWA terhadap production build dan database `*_test` lolos 17/17 tes (satu setup akun + 16 skenario desktop/mobile) pada 21 November 2026. Build dan `pnpm check` (188 unit test) juga berhasil.
+- [ ] Verifikasi pemasangan nyata Android Chrome dan iPhone Safari melalui HTTPS, termasuk keyboard/notch dan autentikasi.
+
+Tidak termasuk service worker, cache offline, push notification, atau sinkronisasi. Isian belum tersimpan tidak dijamin bertahan setelah reload atau aplikasi ditutup.
 
 ## PHASE 18 — Post MVP
 
@@ -311,7 +334,7 @@ Gunakan:
 - [ ] Email notifikasi pendaftaran event.
 - [ ] WhatsApp integration.
 - [ ] Email reminder.
-- [ ] Payments.
+- [ ] Pembayaran online (payment gateway).
 - [ ] PDF/Excel report lain (selain rekap pendaftar event).
 - [ ] Passkey (WebAuthn).
 - [ ] Parent account.
