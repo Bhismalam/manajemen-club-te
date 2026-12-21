@@ -45,6 +45,8 @@ Hasilnya menjadi `BETTER_AUTH_SECRET`. **Jangan** memakai secret development.
 
    `SEED_PASSWORD` **tidak** diisi (seed demo menolak berjalan di production).
 
+   `DATABASE_POOL_MAX` (opsional, default 3) membatasi koneksi per instance serverless. Pool pooler Supabase kecil (default 15); tanpa batas, beberapa instance Vercel menghabiskannya (`EMAXCONNSESSION`, halaman gagal dimuat dengan React error #441). Naikkan hanya bersama **Pool size** di Supabase → Project Settings → Database → Connection pooling.
+
 4. **Deploy**. Setelah selesai, buka **Settings → Environments → Production → Branch Tracking** dan pastikan branch-nya `main`.
 5. Jika alamat akhir berbeda dari `BETTER_AUTH_URL`, perbaiki nilainya lalu **Redeploy**.
 
