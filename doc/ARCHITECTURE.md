@@ -110,50 +110,48 @@ Admin klik "Download Excel/PDF"
 
 ## 5. Frontend Architecture
 
-### Public
+### Tanpa website publik
 
-Route contoh:
-
-- `/`
-- `/about`
-- `/programs`
-- `/coaches`
-- `/achievements`
-- `/events`
-- `/gallery`
-- `/contact`
+Aplikasi khusus anggota klub. `/` dialihkan ke `/dashboard` (`redirects()` di `next.config.ts`), yang mengarahkan ke login atau dashboard sesuai role. `robots.txt` menolak semua crawler dan metadata root berisi `noindex`.
 
 ### Admin
 
 - `/admin`
-- `/admin/athletes`
-- `/admin/coaches`
-- `/admin/training`
-- `/admin/competitions`
-- `/admin/competitions/[id]` (detail, nomor lomba, PDF, periode pendaftaran)
+- `/admin/users`, `/admin/users/new` (`?role=COACH|ATHLETE|ADMIN`), `/admin/users/[id]`
+- `/admin/athletes`, `/admin/athletes/[id]`, `/admin/athletes/[id]/personal-bests/[disciplineId]`
+- `/admin/coaches`, `/admin/coaches/[id]`
+- `/admin/groups`, `/admin/groups/new`, `/admin/groups/[id]`
+- `/admin/training`, `/admin/training/new`, `/admin/training/[id]` (termasuk pencatatan absensi)
+- `/admin/attendance` (rekap)
+- `/admin/time-trials`, `/admin/time-trials/new`, `/admin/time-trials/[id]`
+- `/admin/competitions`, `/admin/competitions/new`
+- `/admin/competitions/[id]` (detail, nomor lomba, PDF, periode pendaftaran, status)
 - `/admin/competitions/[id]/registrations` (rekap pendaftar + download)
-- `/admin/users`
+- `/admin/results`, `/admin/results/[id]` (input hasil lomba per event, `?round=&discipline=`)
 
 ### Coach
 
 - `/coach`
-- `/coach/training`
+- `/coach/training`, `/coach/training/new`, `/coach/training/[id]` (termasuk pencatatan absensi)
+- `/coach/attendance` (rekap)
 - `/coach/attendance`
-- `/coach/athletes`
-- `/coach/time-trials`
-- `/coach/competitions`
-- `/coach/competitions/[id]/register` (daftarkan atlet binaan)
-- `/coach/evaluations`
+- `/coach/athletes`, `/coach/athletes/[id]`, `/coach/athletes/[id]/personal-bests/[disciplineId]` (atlet binaan, read-only)
+- `/coach/time-trials`, `/coach/time-trials/new`, `/coach/time-trials/[id]`
+- `/coach/competitions`, `/coach/competitions/new`, `/coach/competitions/[id]` (kelola event buatan sendiri; event lain read-only)
+- `/coach/competitions/[id]/register` (daftarkan atlet binaan, status pendaftaran atlet binaan)
+- `/coach/results`, `/coach/results/[id]` (hasil lomba atlet binaan)
+- `/coach/evaluations`, `/coach/evaluations/new`, `/coach/evaluations/[id]`
 
 ### Athlete
 
 - `/athlete`
-- `/athlete/profile`
+- `/athlete/profile` (data diri read-only, kehadiran)
 - `/athlete/schedule`
 - `/athlete/events` (event yang membuka pendaftaran + status pendaftaran saya)
 - `/athlete/events/[id]` (detail, unduh PDF, pilih nomor lomba)
-- `/athlete/results`
-- `/athlete/personal-bests`
+- `/athlete/time-trials`
+- `/athlete/results` (riwayat lomba, medali, selisih terhadap seed time)
+- `/athlete/personal-bests`, `/athlete/personal-bests/[disciplineId]`
 - `/athlete/evaluations`
 
 ### Auth & Settings (semua role)
@@ -164,6 +162,7 @@ Route contoh:
 - `/reset-password`
 - `/settings/security` (ganti password, aktif/nonaktif MFA, regenerate recovery codes)
 - `/settings/security/mfa-setup` (wajib untuk admin yang belum enroll)
+- `/settings/change-password` (wajib untuk akun yang masih memakai password awal/sementara dari admin; guard `requireSignedIn`)
 
 ### API Route Handlers
 
@@ -175,21 +174,28 @@ Route contoh:
 
 MVP dapat menggunakan Next.js Server Actions + Route Handlers.
 
+Server Action yang mengubah data di halaman yang sedang dibuka memanggil `refresh()` dari `next/cache` setelah berhasil, sehingga data halaman terbaru ikut dalam respons aksi yang sama. Jangan memakai `router.refresh()` di client untuk hasil Server Action (request kedua, terasa lambat di `pnpm dev`). Pengecualian: alur Better Auth client (login, logout, MFA) yang tidak melalui Server Action.
+
 Service layer:
 
 - `AuthService`
 - `AthleteService`
 - `CoachService`
-- `TrainingService`
+- `TrainingSessionService` (`training-session-service.ts`)
+- `AttendanceService` (`attendance-service.ts`: roster sesi, simpan absensi, rekap, riwayat atlet; rumus di `src/lib/attendance.ts`)
 - `AttendanceService`
-- `TimeTrialService`
-- `PersonalBestService`
-- `CompetitionService`
-- `CompetitionRegistrationService`
-- `ExportService` (xlsx via `exceljs`, PDF via `@react-pdf/renderer`, keduanya di server)
-- `NotificationService`
-- `StorageService` (upload + signed URL)
-- `EvaluationService`
+- `TimeTrialService` (`time-trial-service.ts`, parsing waktu di `src/lib/duration.ts`)
+- `PersonalBestService` (`recomputePersonalBest`)
+- `CompetitionService` (`competition-service.ts`: event, nomor lomba, status, PDF; aturan status di `src/lib/competitions.ts`)
+- `RaceResultService` (`race-result-service.ts`: daftar event, lembar hasil, `saveResults` batch + hitung ulang PB, riwayat atlet; aturan murni di `src/lib/race-results.ts`)
+- `CompetitionRegistrationService` (`competition-registration-service.ts`: daftar/ubah/batal, board pelatih/admin, rekap `getRoster`; aturan murni di `src/lib/registrations.ts`)
+- `UserAdminService` (`user-admin-service.ts`: buat akun + profil lewat API admin Better Auth, status/role)
+- `TrainingGroupService`
+- Export rekap: `src/features/exports/` (`roster-data.ts` → `roster-xlsx.ts` via `exceljs`, `roster-pdf.tsx` via `@react-pdf/renderer`), dipanggil Route Handler export
+- `DashboardService` (`dashboard-service.ts`: ringkasan admin/pelatih/atlet, semua query memakai scope)
+- `NotificationService` (`notification-service.ts`: hitung belum dibaca, daftar terbaru, tandai dibaca)
+- Storage: `src/lib/storage/supabase.ts` (client Supabase server-only) + `src/lib/storage/pdf.ts` (aturan PDF, key objek)
+- `EvaluationService` (`evaluation-service.ts`: daftar/detail sesuai `athleteScope`, tulis oleh pelatih, ubah sesuai `canEditEvaluation`)
 
 ## 7. Data Access
 
@@ -215,7 +221,25 @@ Plugin:
 
 - `twoFactor`: TOTP + backup/recovery codes.
 - `admin`: role, ban/suspend user, impersonation dimatikan.
-- `passkey`: Phase 2.
+- `passkey`: Phase 2 (post-MVP).
+- `nextCookies`: meneruskan cookie dari `auth.api` di Server Action.
+
+File:
+
+- `src/lib/auth/auth.ts`: konfigurasi server (hanya server).
+- `src/lib/auth/auth-client.ts`: client untuk komponen `"use client"` (`signIn`, `signOut`, `requestPasswordReset`, `resetPassword`).
+- `src/lib/auth/session.ts`: Data Access Layer (`getCurrentUser`, `requireUser`, `requireRole`).
+- `src/lib/auth/routes.ts`: path login/dashboard per role dan `safeCallbackUrl` (anti open redirect).
+- `src/proxy.ts`: pengecekan optimistis keberadaan cookie session untuk `/admin`, `/coach`, `/athlete`, `/settings`, `/dashboard`.
+- `src/app/dashboard/route.ts`: setelah login, redirect ke dashboard sesuai role.
+
+Aturan baca session (Next.js 16 + `cacheComponents`):
+
+- Session dibaca di komponen di dalam `<Suspense>`, jangan di-await di level atas layout.
+- `getCurrentUser` hanya di-dedupe per request (`React.cache`), **tidak** memakai `use cache: private`, supaya ban/perubahan role langsung berlaku.
+- Setiap page, Server Action, dan Route Handler memanggil guard sendiri. `proxy.ts` bukan pengaman utama.
+
+Akun nonaktif ditolak di dua lapis: `banned` (plugin admin) saat sign-in, dan hook `session.create.before` yang mengecek `status`/`deletedAt`. `getCurrentUser` juga mengembalikan `null` untuk session milik akun yang sudah dinonaktifkan.
 
 Session minimal membawa:
 
@@ -244,38 +268,56 @@ Guard server-side:
 
 ## 9. Authorization
 
-Gunakan policy/permission layer.
+Lapisan izin ada di `src/lib/permissions/`:
 
-Contoh:
+| File          | Isi                                                                                                                                                                                                                                                                                                                      | Akses DB |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| `types.ts`    | `Actor`, `AthleteRef`, `CompetitionRef`, `Decision`                                                                                                                                                                                                                                                                      | -        |
+| `policies.ts` | Kebijakan murni: `canViewAthlete`, `canManageAthletePerformance`, `canEditTimeTrial`, `canEditEvaluation`, `canManageUsers`, `canManageTrainingGroup`, `canCreateCompetition`, `canManageCompetition`, `canViewCompetition`, `isRegistrationOpen`, `canRegisterAthlete`, `canViewRegistration`, `canExportRegistrations` | Tidak    |
+| `scopes.ts`   | `athleteScope(actor)`: filter Prisma untuk semua query daftar data atlet                                                                                                                                                                                                                                                 | Tidak    |
+| `actor.ts`    | `requireActor(...roles)`: session → `Actor` (+ ID profil atlet/pelatih); admin tanpa MFA diarahkan ke setup                                                                                                                                                                                                              | Ya       |
+| `guards.ts`   | Ownership guard: `requireAthleteAccess`, `requireTimeTrialEditAccess` (ambil fakta dari DB, lempar `AppError`)                                                                                                                                                                                                           | Ya       |
 
-```text
-canViewAthlete(currentUser, athleteId)
-canEditTimeTrial(currentUser, timeTrialId)
-canManageUsers(currentUser)
-canRegisterAthlete(currentUser, athleteId, competition)
-canViewRegistrations(currentUser, competitionId)
-canExportRegistrations(currentUser)
+Pola pemakaian di Server Action / service:
+
+```ts
+const actor = await requireActor(); // 1. login, role, MFA admin
+await requireAthleteAccess(actor, athleteId, "manage"); // 2. ownership single resource
+const rows = await prisma.timeTrial.findMany({
+  // 3. list: selalu pakai scope
+  where: { athlete: athleteScope(actor) },
+});
 ```
 
-Aturan pendaftaran event:
+Aturan inti:
 
-- `canRegisterAthlete`: ATHLETE hanya untuk dirinya sendiri; COACH hanya untuk atlet di training group miliknya; ADMIN untuk semua atlet. Setelah deadline, hanya ADMIN.
-- `canViewRegistrations`: ADMIN semua; COACH hanya registration atlet binaannya; ATHLETE hanya miliknya.
-- `canExportRegistrations`: hanya ADMIN.
+- Atlet binaan coach = atlet di `TrainingGroup` dengan `coachId` = profil coach tersebut. Coach tanpa profil aktif tidak punya atlet binaan.
+- Atlet tidak pernah boleh mengubah data performanya sendiri; hanya admin dan coach pembina.
+- `canRegisterAthlete` mengembalikan `Decision` dengan alasan (`FORBIDDEN`, `ATHLETE_INACTIVE`, `COMPETITION_NOT_OPEN`, `REGISTRATION_CLOSED`). Atlet/coach hanya saat event `UPCOMING` dan dalam periode pendaftaran; admin juga setelah deadline dan saat `ONGOING`. Izin dicek sebelum status atlet agar tidak membocorkan info atlet lain.
+- Event: admin dan coach boleh membuat; coach hanya mengelola event buatannya; event `DRAFT` hanya terlihat oleh pengelolanya.
+- Export rekap pendaftar: hanya admin.
+- Error memakai `AppError` (`src/lib/errors.ts`) dan bentuk respons `ActionResult` (`ok` / `fail`).
 
-Permission tidak boleh hanya berdasarkan route.
+Permission tidak boleh hanya berdasarkan route. Semua kebijakan diuji di `policies.test.ts` dan `scopes.test.ts` (`pnpm test`).
 
 ## 10. Personal Best Logic
 
-Saat hasil baru dibuat:
+PB adalah **nilai terbaik yang dihitung ulang** dari semua hasil sah atlet di satu nomor lomba, bukan hasil logika "update jika lebih cepat":
 
-1. Ambil PB lama berdasarkan athlete + event type.
-2. Bandingkan duration milliseconds.
-3. Jika belum ada PB -> create.
-4. Jika hasil baru lebih cepat -> update.
-5. Simpan referensi sumber hasil.
+1. Sumber hasil: semua `TimeTrial` + `RaceResult` berstatus `FINISHED` dengan `durationMs`.
+2. PB = waktu tercepat; jika sama, yang tercapai lebih dulu (`pickPersonalBest`, `src/lib/personal-best.ts`).
+3. `recomputePersonalBest(tx, athleteId, disciplineId)` (`src/services/personal-best-service.ts`) dipanggil di transaksi yang sama setiap kali hasil dibuat, diubah, atau dihapus. Tidak ada hasil → baris PB dihapus.
+4. `PersonalBest` menyimpan referensi sumber (`sourceType`, `sourceId`). "PB baru" = PB sesudah bersumber dari hasil ini dan lebih cepat dari PB sebelumnya (`describePbChange`).
+
+Konsekuensinya: mengoreksi atau menghapus time trial yang sedang menjadi PB otomatis menurunkan PB ke hasil terbaik berikutnya. Riwayat PB = daftar time trial & hasil lomba itu sendiri.
 
 ## 11. Time Storage
+
+Tanggal untuk timestamp (time trial, PB) ditampilkan dengan `formatClubDate`; `formatDate` hanya untuk kolom `@db.Date`. Tanggal lomba (`@db.Date`) yang perlu dibandingkan dengan timestamp diubah dengan `dateOnlyToClubInstant` (siang hari klub).
+
+Waktu sesi latihan diinput dalam jam klub (WITA / Asia/Makassar, `CLUB_UTC_OFFSET = +08:00`, label `CLUB_TIME_ZONE_LABEL` di `src/lib/format.ts`) dan disimpan sebagai UTC. Pakai `clubDateTimeToUtc`, `toClubDateInput`, `toClubTimeInput`, `formatTime`, `formatWeekdayDate`, `clubDayRange`; jangan memformat tanggal dengan zona waktu server.
+
+### Durasi
 
 Semua race/time trial time disimpan sebagai integer milliseconds.
 
@@ -305,8 +347,24 @@ File binary jangan disimpan dalam PostgreSQL.
 
 Bucket:
 
-- `public-media`: foto publik (gallery, coach) yang memang boleh dilihat tanpa login.
 - `private-docs`: PDF event dan avatar atlet. Diakses lewat signed URL berumur pendek (mis. 5 menit) yang dibuat server setelah cek permission.
+
+Implementasi: **Supabase Storage**, diakses hanya dari server dengan `SUPABASE_SERVICE_ROLE_KEY` (tanpa prefix `NEXT_PUBLIC_`). Bucket dibuat/diselaraskan dengan `pnpm storage:setup` (`private-docs`: privat, 10 MB, `application/pdf`). Database development tetap PostgreSQL lokal.
+
+Alur upload PDF event (file tidak melewati server aplikasi, karena body request di Vercel dibatasi ±4.5 MB):
+
+```text
+Browser -> requestAttachmentUploadAction (cek izin + nama/MIME/ukuran)
+        <- signed upload URL untuk key competitions/{competitionId}/{uuid}.pdf
+Browser -> PUT file langsung ke Supabase (progres upload)
+Browser -> confirmAttachmentUploadAction
+           server mengunduh objek, cek ukuran & magic bytes %PDF-
+           tidak valid -> objek dihapus; valid -> simpan attachmentKey/Name, hapus PDF lama, audit
+```
+
+Unduh: `GET /api/competitions/[id]/attachment` → cek `competitionScope` (DRAFT hanya pengelola) → redirect 302 ke signed URL 5 menit dengan nama file asli sebagai nama unduhan (`Cache-Control: no-store`).
+
+Tanpa env Supabase, fitur lain tetap jalan; upload menampilkan "Penyimpanan file belum dikonfigurasi."
 
 File export Excel/PDF dibuat on-the-fly saat diminta dan di-stream ke browser, **tidak** disimpan di storage.
 
@@ -314,7 +372,7 @@ File export Excel/PDF dibuat on-the-fly saat diminta dan di-stream ke browser, *
 
 MVP:
 
-- Gunakan Next.js caching hanya untuk data publik yang aman.
+- Gunakan Next.js caching hanya untuk data publik yang aman (saat ini tidak ada; semua data milik anggota yang login).
 - Dashboard sensitif harus selalu mematuhi session.
 - Hindari cache lintas-user.
 - Response export dan signed URL wajib `Cache-Control: no-store`.
@@ -344,6 +402,7 @@ Kategori:
 - FORBIDDEN.
 - NOT_FOUND.
 - CONFLICT.
+- RATE_LIMITED (terlalu banyak permintaan, HTTP 429).
 - INTERNAL_ERROR.
 
 ## 16. Scalability
@@ -372,17 +431,18 @@ Microservices hanya dipertimbangkan jika ada kebutuhan nyata.
 
 ## 17. Deployment
 
-Production:
+Production (langkah lengkap: `doc/DEPLOYMENT.md`):
 
-- Frontend/backend: Vercel.
-- Database: Supabase PostgreSQL / Neon / managed PostgreSQL.
-- Storage: Supabase Storage / Cloudinary.
+- Frontend/backend: Vercel, region `sin1`, production branch `main`.
+- Database: Supabase PostgreSQL. Aplikasi lewat transaction pooler (`DATABASE_URL`), migrasi lewat session pooler (`DIRECT_URL`), TLS diverifikasi dengan `DATABASE_CA_CERT` (`src/lib/db/pg-config.ts`).
+- Storage: Supabase Storage (project yang sama).
+- Build: script `vercel-build` menjalankan `prisma migrate deploy` + data master hanya bila `VERCEL_ENV=production`, lalu `next build`.
 
 Environment:
 
-- development.
-- staging.
-- production.
+- development: PostgreSQL lokal, `.env.local`.
+- test: database `*_test` terpisah (`doc/TESTING.md`).
+- production: env di Vercel; admin pertama dibuat dengan `pnpm admin:create`.
 
 ## 18. Backup
 

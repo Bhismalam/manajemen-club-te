@@ -38,14 +38,22 @@ Deployment:
 - Next.js 16: file `middleware.ts` sudah diganti `proxy.ts` (runtime Node.js). Baca `node_modules/next/dist/docs/` sebelum memakai API yang belum pasti.
 - Prisma 7: client digenerate ke `src/generated/prisma` (tidak di-commit). Import dari `@/generated/prisma/client`, dan pakai instance tunggal di `src/lib/db/prisma.ts`, jangan membuat `new PrismaClient()` di tempat lain.
 - Koneksi database dibaca dari `DATABASE_URL` di `.env.local` (oleh Next.js dan `prisma.config.ts`).
+- Waktu: timestamp UTC di DB, tampil & input dalam jam klub (WITA) lewat helper di `src/lib/format.ts` (jangan `toLocaleString` tanpa zona waktu).
 - Helper `cn()` ada di `src/lib/utils.ts` (dipakai shadcn). Jangan membuat folder `src/lib/utils/`.
+- File (PDF event, foto) disimpan di Supabase Storage lewat `src/lib/storage/supabase.ts` (server-only, `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`, jangan pakai prefix `NEXT_PUBLIC_`). Upload besar memakai signed upload URL langsung dari browser, lalu dikonfirmasi & dicek di server. Jangan menyimpan file di database atau folder lokal.
 
 ### 1.2 Perintah
 
 - `pnpm dev`: development server.
-- `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, atau sekaligus `pnpm check`.
+- `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, atau sekaligus `pnpm check`.
+- `pnpm test:integration` (service ke database `*_test`), `pnpm test:e2e` (Playwright), `pnpm test:all`. Lihat `doc/TESTING.md`; test tidak pernah memakai database development.
 - `pnpm build`: production build.
-- `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:studio`.
+- `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:reset`, `pnpm db:studio`.
+- `pnpm mfa:reset --email <email> --reason "..." --yes`: reset MFA darurat dari server.
+- `pnpm storage:setup`: buat/selaraskan bucket Supabase Storage (idempoten).
+- `pnpm db:seed:master`: data master (nomor lomba) tanpa data demo, aman untuk produksi.
+- `pnpm admin:create --email … --name "…" [--env .env.production.local]`: buat admin pertama.
+- Deploy: lihat `doc/DEPLOYMENT.md` (Vercel menjalankan `vercel-build`: migrasi + data master hanya di production).
 
 ## 2. Coding Principles
 
@@ -81,7 +89,6 @@ Contoh:
 ```text
 src/
 ├── app/
-│   ├── (public)/
 │   ├── (auth)/
 │   ├── admin/
 │   ├── coach/
@@ -106,6 +113,7 @@ src/
 │   ├── competition-registrations/
 │   ├── exports/
 │   ├── notifications/
+│   ├── spp/
 │   └── evaluations/
 │
 ├── lib/
@@ -135,6 +143,7 @@ Boleh:
 - Manage competition.
 - Melihat semua pendaftar event dan export Excel/PDF.
 - Mengubah/membatalkan pendaftaran kapan saja.
+- Mengatur tarif SPP, mencatat dan mengonfirmasi SPP semua atlet.
 - View system-wide data.
 
 Wajib:
@@ -152,6 +161,8 @@ Boleh:
 - Manage race result.
 - Create evaluation.
 - Mendaftarkan atlet binaan ke event (sebelum deadline).
+- Mencatat dan mengonfirmasi SPP atlet binaan.
+- Membuat event dan mengelola event buatannya sendiri (PRD §4.9.1).
 
 Tidak boleh:
 
@@ -173,10 +184,12 @@ Boleh:
 - Melihat evaluasi sendiri.
 - Melihat event dan mengunduh PDF event.
 - Mendaftarkan diri sendiri ke event, mengubah, atau membatalkannya sebelum deadline.
+- Melihat SPP sendiri dan mengunggah bukti pembayaran.
 
 Tidak boleh:
 
 - Mengubah hasil performa.
+- Menandai SPP sendiri sebagai lunas.
 - Melihat data privat atlet lain.
 - Mendaftarkan atlet lain.
 
@@ -190,6 +203,22 @@ Setiap protected operation harus memeriksa:
 4. Resource permission.
 
 Jangan hanya menyembunyikan button di frontend.
+
+Guard yang tersedia di `src/lib/auth/session.ts`:
+
+- `requireUser()`: semua halaman/aksi yang butuh login (termasuk mengarahkan akun yang masih memakai password awal/sementara ke `/settings/change-password`). `requireSignedIn()` hanya untuk halaman ganti password itu sendiri.
+- `requireRole("COACH" | "ATHLETE", ...)`: area pelatih/atlet.
+- `requireAdmin()`: **wajib** untuk semua page, Server Action, dan Route Handler admin (termasuk cek MFA). Jangan pakai `requireRole("ADMIN")` untuk area admin.
+
+Panggil guard di dalam komponen yang dibungkus `<Suspense>` (aturan `cacheComponents`), bukan di level atas layout.
+
+Untuk izin berbasis data (ownership), pakai `src/lib/permissions/`:
+
+- `requireActor()` untuk mendapatkan `Actor` (sudah termasuk cek MFA admin).
+- `requireAthleteAccess(actor, athleteId, "view" | "manage")` untuk satu resource.
+- `athleteScope(actor)` di **setiap** query daftar data atlet; `trainingSessionScope(actor)` untuk sesi latihan.
+- Ambil satu resource dengan `findFirst({ where: { AND: [{ id }, scope] } })` → 404 jika di luar scope.
+- Tambahkan kebijakan baru sebagai fungsi murni di `policies.ts` beserta tesnya.
 
 ## 7. Database Rules
 
@@ -247,6 +276,14 @@ Contoh:
 - Empty state.
 - Error state.
 - Confirmation untuk destructive action.
+- Halaman dashboard baru: taruh di `src/app/{admin|coach|athlete}/...`, otomatis memakai `DashboardShell`. Mulai dengan `PageHeader`, bungkus bagian yang membaca session/data dengan `<Suspense fallback={<PageSkeleton />}>`.
+- Pakai `EmptyState`, `ErrorState`, `PageSkeleton` dari `src/components/shared/` untuk state halaman.
+- Aksi yang berat atau rawan disalahgunakan (pendaftaran, export, upload, dsb.) memanggil `enforceRateLimit(name, actor.userId)` dari `src/services/rate-limit-service.ts`.
+- Server Action yang mengubah data memanggil `refresh()` dari `next/cache` setelah berhasil; jangan `router.refresh()` di client setelah Server Action (kecuali alur Better Auth client).
+- Menu baru ditambahkan di `src/components/dashboard/nav-config.ts`.
+- Client component yang memakai `usePathname` / `useSearchParams` wajib berada di dalam `<Suspense>` (build gagal di route dinamis jika tidak).
+- Warna lewat token (`bg-primary`, `text-muted-foreground`); aqua (`lane`/`ring`) hanya untuk item aktif & fokus.
+- Setelah menambah folder route baru, restart `pnpm dev` jika route belum terdeteksi (404).
 
 ## 11. Git Workflow
 

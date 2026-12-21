@@ -1,0 +1,13 @@
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  resolve: {
+    tsconfigPaths: true,
+  },
+  test: {
+    environment: "node",
+    include: ["src/**/*.test.ts"],
+    // Integration test punya config sendiri (vitest.integration.config.mts).
+    exclude: ["src/**/*.int.test.ts", "node_modules/**"],
+  },
+});
