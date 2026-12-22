@@ -13,7 +13,8 @@ describe("prisma client tanpa DATABASE_URL", () => {
   });
 
   afterEach(() => {
-    process.env.DATABASE_URL = saved.url;
+    if (saved.url === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = saved.url;
     if (saved.phase === undefined) delete process.env.NEXT_PHASE;
     else process.env.NEXT_PHASE = saved.phase;
   });
